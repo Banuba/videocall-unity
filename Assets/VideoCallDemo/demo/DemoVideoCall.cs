@@ -12,7 +12,7 @@ using Unity.Collections;
 #endif
 
 
-public class DemoVideoCall : MonoBehaviour 
+public class DemoVideoCall : MonoBehaviour
 {
     [Header("_____________Agora Configuration_____________")]
     [FormerlySerializedAs("APP_ID")]
@@ -40,70 +40,59 @@ public class DemoVideoCall : MonoBehaviour
     private byte[] _shareData;
     private Texture2D _texture;
     private Rect _rect;
+    private uint _videoTrackId;
 
 
     // Use this for initialization
     private void Start()
     {
+        if (_renderToTexture == null)
+        {
+            Debug.LogError("Assign RenderToTexture in the inspector");
+            return;
+        }
+
         if (CheckAppId())
         {
-            InitTextureIfRequired();
-            //InitTexture();
             InitEngine();
-            SetExternalVideoSource();
+            CreateCustomVideoTrack();
             JoinChannel();
         }
     }
 
-    private void InitTexture()
-    {
-        _rect = new UnityEngine.Rect(0, 0, Screen.width, Screen.height);
-        _texture = new Texture2D((int)_rect.width, (int)_rect.height, TextureFormat.RGBA32, false);
-    }
-
     private void InitTextureIfRequired()
     {
-        if (_renderToTexture == null)
-        {
-            Debug.LogWarning("Assign RenderToTexture");
-        }
-
-        if (_renderToTexture.texture == null)
+        if (_texture != null && _texture.width == _renderToTexture.texture.width && _texture.height == _renderToTexture.texture.height)
         {
             return;
         }
 
-        if (_texture != null && (_texture.width != _renderToTexture.texture.width || _texture.height != _renderToTexture.texture.height))
+        if (_texture != null)
         {
-            Debug.Log("Recreeate");
             Destroy(_texture);
-            _rect = new UnityEngine.Rect(0, 0, _renderToTexture.texture.width, _renderToTexture.texture.height);
-            _texture = new Texture2D((int)_rect.width, (int)_rect.height, TextureFormat.RGBA32, false);
-            return;
         }
-        if(_texture == null)
-        {
-            _rect = new UnityEngine.Rect(0, 0, 1, 1);
-            _texture = new Texture2D(1, 1, TextureFormat.RGBA32, false);
-        }
-       
+        _rect = new UnityEngine.Rect(0, 0, _renderToTexture.texture.width, _renderToTexture.texture.height);
+        _texture = new Texture2D((int)_rect.width, (int)_rect.height, TextureFormat.RGBA32, false);
     }
 
     private void Update()
     {
-        //request microphone
+        //request microphone and camera
 #if (UNITY_2018_3_OR_NEWER && UNITY_ANDROID)
 		if (!Permission.HasUserAuthorizedPermission(Permission.Microphone))
-		{                 
+		{
 			Permission.RequestUserPermission(Permission.Microphone);
 		}
+		if (!Permission.HasUserAuthorizedPermission(Permission.Camera))
+		{
+			Permission.RequestUserPermission(Permission.Camera);
+		}
 #endif
-    StartCoroutine(SendVideoFrame());
-        if(_renderToTexture != null)
+        if (_renderToTexture != null)
         {
+            StartCoroutine(SendVideoFrame());
             _localCameraView.texture = _renderToTexture.texture;
         }
-
     }
 
     private IEnumerator SendVideoFrame()
@@ -135,14 +124,13 @@ public class DemoVideoCall : MonoBehaviour
             externalVideoFrame.buffer = _shareData;
             externalVideoFrame.stride = (int)_rect.width;
             externalVideoFrame.height = (int)_rect.height;
-            externalVideoFrame.cropLeft = 10;
-            externalVideoFrame.cropTop = 10;
-            externalVideoFrame.cropRight = 10;
-            externalVideoFrame.cropBottom = 10;
             externalVideoFrame.rotation = 180;
             externalVideoFrame.timestamp = System.DateTime.Now.Ticks / 10000;
-            var ret = rtc.PushVideoFrame(externalVideoFrame);
-            Debug.Log("PushVideoFrame ret = " + ret + "time: " + System.DateTime.Now.Millisecond);
+            var ret = rtc.PushVideoFrame(externalVideoFrame, _videoTrackId);
+            if (ret != 0)
+            {
+                Debug.LogWarning("PushVideoFrame ret = " + ret);
+            }
         }
     }
 
@@ -150,17 +138,19 @@ public class DemoVideoCall : MonoBehaviour
     {
         RtcEngine = Agora.Rtc.RtcEngine.CreateAgoraRtcEngine();
         UserEventHandler handler = new UserEventHandler(this);
-        RtcEngineContext context = new RtcEngineContext(_appID, 0,
-            CHANNEL_PROFILE_TYPE.CHANNEL_PROFILE_LIVE_BROADCASTING,
-            AUDIO_SCENARIO_TYPE.AUDIO_SCENARIO_DEFAULT);
+        RtcEngineContext context = new RtcEngineContext();
+        context.appId = _appID;
+        context.channelProfile = CHANNEL_PROFILE_TYPE.CHANNEL_PROFILE_LIVE_BROADCASTING;
+        context.audioScenario = AUDIO_SCENARIO_TYPE.AUDIO_SCENARIO_DEFAULT;
+        context.areaCode = AREA_CODE.AREA_CODE_GLOB;
         RtcEngine.Initialize(context);
         RtcEngine.InitEventHandler(handler);
     }
 
-    private void SetExternalVideoSource()
+    private void CreateCustomVideoTrack()
     {
-        var ret = RtcEngine.SetExternalVideoSource(true, false, EXTERNAL_VIDEO_SOURCE_TYPE.VIDEO_FRAME, new SenderOptions());
-        Debug.Log("SetExternalVideoSource returns:" + ret);
+        _videoTrackId = RtcEngine.CreateCustomVideoTrack();
+        Debug.Log("CreateCustomVideoTrack returns:" + _videoTrackId);
     }
 
     private void JoinChannel()
@@ -168,14 +158,15 @@ public class DemoVideoCall : MonoBehaviour
         RtcEngine.EnableAudio();
         RtcEngine.EnableVideo();
         RtcEngine.SetClientRole(CLIENT_ROLE_TYPE.CLIENT_ROLE_BROADCASTER);
-        RtcEngine.JoinChannel(_token, _channelName);
+        ChannelMediaOptions options = new ChannelMediaOptions();
+        options.publishCameraTrack.SetValue(false);
+        options.publishCustomVideoTrack.SetValue(true);
+        options.customVideoTrackId.SetValue(_videoTrackId);
+        RtcEngine.JoinChannel(_token, _channelName, 0, options);
     }
 
     private bool CheckAppId()
     {
-        //Log = new Logger(LogText);
-        //return Log.DebugAssert(_appID.Length > 10, "Please fill in your appId in Canvas!!!!");
-
         if(_appID.Length < 10)
         {
             Debug.LogError("Please fill in your appId in Canvas!!!!");
@@ -188,6 +179,7 @@ public class DemoVideoCall : MonoBehaviour
     {
         Debug.Log("OnDestroy");
         if (RtcEngine == null) return;
+        RtcEngine.DestroyCustomVideoTrack(_videoTrackId);
         RtcEngine.InitEventHandler(null);
         RtcEngine.LeaveChannel();
         RtcEngine.Dispose();
@@ -224,8 +216,19 @@ public class DemoVideoCall : MonoBehaviour
 
             videoSurface.OnTextureSizeModify += (int width, int height) =>
             {
-                float scale = (float)height / (float)width;
-                videoSurface.transform.localScale = new Vector3(-5, 5 * scale, 1);
+                var transform = videoSurface.GetComponent<RectTransform>();
+                if (transform)
+                {
+                    //If render in RawImage. just set rawImage size.
+                    transform.sizeDelta = new Vector2(width / 2, height / 2);
+                    transform.localScale = Vector3.one;
+                }
+                else
+                {
+                    //If render in MeshRenderer, just set localSize with MeshRenderer
+                    float scale = (float)height / (float)width;
+                    videoSurface.transform.localScale = new Vector3(-1, 1, scale);
+                }
                 Debug.Log("OnTextureSizeModify: " + width + "  " + height);
             };
 

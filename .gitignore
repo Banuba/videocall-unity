@@ -58,3 +58,20 @@ sysinfo.txt
 # Crashlytics generated file
 crashlytics-build.properties
 
+# Imported third-party packages (Banuba SDK, Agora SDK) and their assets
+/[Aa]ssets/Agora-RTC-Plugin/
+/[Aa]ssets/Agora-RTC-Plugin.meta
+/[Aa]ssets/BanubaFaceAR/
+/[Aa]ssets/BanubaFaceAR.meta
+/[Aa]ssets/Plugins/
+/[Aa]ssets/Plugins.meta
+/[Aa]ssets/Resources/
+/[Aa]ssets/Resources.meta
+/[Aa]ssets/StreamingAssets/
+/[Aa]ssets/StreamingAssets.meta
+
+# Editor/IDE junk
+/UserSettings/
+.vscode/
+*.slnx
+
